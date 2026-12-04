@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+from logging import getLogger
 from pathlib import Path
 
 from airflow.plugins_manager import AirflowPlugin
+from hydra.errors import HydraException
+from omegaconf.errors import OmegaConfBaseException
 
 __all__ = (
     "AirflowBalancerViewerPlugin",
     "AirflowBalancerViewerPluginView",
 )
+
+log = getLogger(__name__)
 
 try:
     from airflow.api_fastapi.auth.managers.models.resource_details import AccessView
@@ -36,7 +41,8 @@ except ImportError:
                 return self.render_template("airflow_balancer/500.html", yaml=yaml)
             try:
                 config = get_hosts_from_yaml(yaml)
-            except FileNotFoundError:
+            except (FileNotFoundError, HydraException, OmegaConfBaseException):
+                log.exception(f"Error loading YAML file {yaml}")
                 return self.render_template("airflow_balancer/500.html", yaml=yaml)
             return self.render_template("airflow_balancer/hosts.html", config=config)
 

@@ -1,10 +1,13 @@
 import os
+from logging import getLogger
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from hydra.errors import HydraException
+from omegaconf.errors import OmegaConfBaseException
 
 from ..functions import get_dags_folder, get_hosts_from_yaml, get_yaml_files
 
@@ -12,6 +15,8 @@ _static_path = Path(__file__).parent.parent.parent / "extension"
 _static_airflow_path = Path(__file__).parent / "static"
 
 __all__ = ("build_app", "main")
+
+log = getLogger(__name__)
 
 
 class AD(dict):
@@ -96,7 +101,8 @@ def build_app(*, dependencies: list[Any] | None = None) -> FastAPI:
             return templates.TemplateResponse(request, "500.html", {"yaml": yaml, **fab_common_mock})
         try:
             config = get_hosts_from_yaml(yaml)
-        except FileNotFoundError:
+        except (FileNotFoundError, HydraException, OmegaConfBaseException):
+            log.exception(f"Error loading YAML file {yaml}")
             return templates.TemplateResponse(request, "500.html", {"yaml": yaml, **fab_common_mock})
         return templates.TemplateResponse(request, "hosts.html", {"config": config, **fab_common_mock})
 

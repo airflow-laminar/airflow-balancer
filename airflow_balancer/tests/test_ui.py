@@ -120,6 +120,13 @@ class TestStandaloneUI:
         assert "yaml file not specified" in client.get("/hosts").text
         assert "does-not-exist" in client.get("/hosts", params={"yaml": "/does-not-exist.yaml"}).text
 
+    def test_standalone_ui_load_error(self, tmp_path):
+        config = tmp_path / "config" / "unresolvable.yaml"
+        config.parent.mkdir()
+        config.write_text("# @package _global_\n_target_: airflow_config.Configuration\nenv: ${not_registered:}\n")
+        response = TestClient(build_app()).get("/hosts", params={"yaml": str(config)})
+        assert "Error loading yaml" in response.text
+
     def test_launch(self):
         with patch("uvicorn.run") as mock_run:
             main()
