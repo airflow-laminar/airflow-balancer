@@ -48,6 +48,41 @@ Variable passwords are looked up when creating the hook. Dictionary values use t
 
 `Host.override(**kwargs)` returns a new Host with overridden fields. Pool declarations serialize as objects containing `pool`, `slots`, `description`, and `include_deferred`; `host.pool.pool` is the string identifier.
 
+## Host observations
+
+`airflow_balancer.observations.create_host_observation_dag(balancer, *, dag_id, start_date, schedule, max_active_tasks=8, use_local=True)`
+returns an Airflow DAG with one independent task per configured host, one active DAG
+run at a time, and catchup disabled. `max_active_tasks` caps concurrent probes.
+`use_local` is passed to `Host.hook()`. Tasks resolve Variable passwords at
+execution time, use a 10-second SSH command timeout, and have a 60-second
+Airflow execution timeout.
+
+`read_host_snapshot(dag_id, host_name)` reads the JSON Airflow Variable for the
+given collector DAG ID and inventory host name from an Airflow task. It returns
+a `HostSnapshot` or `None` if the Variable is absent. Each collector replaces one
+Variable per host. Snapshots use the `airflow_balancer_host_` key prefix and
+contain no SSH credentials.
+
+| Snapshot field   | Meaning                                                            |
+| ---------------- | ------------------------------------------------------------------ |
+| `schema_version` | Snapshot format version. Currently `1`.                            |
+| `host_name`      | Configured inventory name.                                         |
+| `attempted_at`   | UTC timestamp at the start of the latest attempt.                  |
+| `reachable`      | Whether the latest attempt opened an authenticated SSH connection. |
+| `errors`         | Collection errors and unavailable metrics from the latest attempt. |
+| `last_success`   | Most recent sample with at least one metric, or `None`.            |
+
+The Linux sample contains `observed_at` (UTC), `load_1m` (one-minute load
+average), `memory_available_kib` (available memory), and
+`root_disk_available_kib` (available space on the root filesystem).
+Unavailable metrics in a partial sample are `None`. An attempt that returns
+no metrics retains the preceding sample and its timestamp. SSH failures and
+unsupported hosts are recorded in `errors`.
+
+`HostSnapshot.freshness(max_age, *, now=None)` returns `unknown` without a
+sample, `stale` when the sample age is at least `max_age`, and `fresh` otherwise.
+It measures sample age independently of the latest `reachable` value.
+
 ## Port
 
 | Field       | Default  | Meaning                                      |

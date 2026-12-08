@@ -134,6 +134,44 @@ password:
 
 A JSON Variable with `deserialize_json: true` must contain a `password` key. When constructing a hook offline, an unavailable Variable produces an unresolved placeholder; use generated DAGs so the renderer replaces it with a runtime lookup.
 
+## How to collect host usage
+
+Install the Airflow extra for your version and give the Airflow workers SSH
+access to each host. Save this Python file in your DAGs folder.
+
+```python
+from datetime import UTC, datetime
+
+from airflow_balancer import BalancerConfiguration, Host
+from airflow_balancer.observations import create_host_observation_dag
+
+balancer = BalancerConfiguration(
+    default_username="airflow",
+    default_key_file="/home/airflow/.ssh/id_ed25519",
+    hosts=[Host(name="worker1.example.com"), Host(name="worker2.example.com")],
+)
+
+dag = create_host_observation_dag(
+    balancer,
+    dag_id="collect_host_usage",
+    start_date=datetime(2026, 1, 1, tzinfo=UTC),
+    schedule="*/5 * * * *",
+    max_active_tasks=4,
+)
+```
+
+If you already [load your inventory through airflow-config](#how-to-load-a-balancer-through-airflow-config),
+pass `config.extensions["balancer"]` as the inventory in the same DAG file.
+Unpause the DAG to start collecting on schedule, or trigger it from Airflow to
+collect immediately.
+
+To use a snapshot in another Airflow task, call
+`read_host_snapshot("collect_host_usage", "worker1.example.com")` from
+`airflow_balancer.observations`. Check `reachable` and
+`freshness(timedelta(minutes=10))` before using `last_success`. A failed
+connection records a new attempt and preserves the timestamp of the last
+measurement. See the [snapshot reference](API.md#host-observations).
+
 ## How to reconcile configured pools
 
 The pool-manager models described here are provided by `airflow-pydantic` 1.7. Use a balancer extension in an `airflow-config` configuration as above. Add this to the balancer YAML:
