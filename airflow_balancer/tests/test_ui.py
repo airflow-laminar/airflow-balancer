@@ -24,8 +24,10 @@ class TestAirflowPlugin:
         if _airflow_3():
             assert hasattr(plugin, "fastapi_apps")
             assert hasattr(plugin, "external_views")
+            assert hasattr(plugin, "react_apps")
             assert isinstance(plugin.fastapi_apps, list)
             assert isinstance(plugin.external_views, list)
+            assert isinstance(plugin.react_apps, list)
             assert plugin.fastapi_apps[0]["url_prefix"] == "/airflow-balancer"
             viewer = plugin.react_apps[0]
             assert viewer["bundle_url"].startswith("/")
