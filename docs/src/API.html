@@ -130,6 +130,9 @@
     <a href="#host">Host</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
+    <a href="#host-observations">Host observations</a>
+  </li>
+  <li class="fd-toc-item" data-depth="1">
     <a href="#port">Port</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
@@ -271,6 +274,56 @@
 <p><code class="docutils literal notranslate"><span class="pre">Host.hook(username=None,</span> <span class="pre">use_local=True,</span> <span class="pre">**hook_kwargs)</span></code> returns an SSHHook. It forwards extra keyword arguments to the SSHHook constructor. With <code class="docutils literal notranslate"><span class="pre">use_local=True</span></code>, a name without a dot gets a <code class="docutils literal notranslate"><span class="pre">.local</span></code> suffix. An explicit username takes precedence over the Host username. A password takes precedence over a key file when both are configured.</p>
 <p>Variable passwords are looked up when creating the hook. Dictionary values use the <code class="docutils literal notranslate"><span class="pre">password</span></code> key. Failed offline lookup produces an unresolved placeholder which DAG rendering replaces with a runtime lookup. <code class="docutils literal notranslate"><span class="pre">hook()</span></code> constructs the hook; opening a network connection is a separate operation.</p>
 <p><code class="docutils literal notranslate"><span class="pre">Host.override(**kwargs)</span></code> returns a new Host with overridden fields. Pool declarations serialize as objects containing <code class="docutils literal notranslate"><span class="pre">pool</span></code>, <code class="docutils literal notranslate"><span class="pre">slots</span></code>, <code class="docutils literal notranslate"><span class="pre">description</span></code>, and <code class="docutils literal notranslate"><span class="pre">include_deferred</span></code>; <code class="docutils literal notranslate"><span class="pre">host.pool.pool</span></code> is the string identifier.</p>
+</section>
+<section id="host-observations">
+<h2>Host observations<a class="headerlink" href="#host-observations" title="Link to this heading">¶</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">airflow_balancer.observations.create_host_observation_dag(balancer,</span> <span class="pre">*,</span> <span class="pre">dag_id,</span> <span class="pre">start_date,</span> <span class="pre">schedule,</span> <span class="pre">max_active_tasks=8,</span> <span class="pre">use_local=True)</span></code>
+returns an Airflow DAG with one independent task per configured host, one active DAG
+run at a time, and catchup disabled. <code class="docutils literal notranslate"><span class="pre">max_active_tasks</span></code> caps concurrent probes.
+<code class="docutils literal notranslate"><span class="pre">use_local</span></code> is passed to <code class="docutils literal notranslate"><span class="pre">Host.hook()</span></code>. Tasks resolve Variable passwords at
+execution time, use a 10-second SSH command timeout, and have a 60-second
+Airflow execution timeout.</p>
+<p><code class="docutils literal notranslate"><span class="pre">read_host_snapshot(dag_id,</span> <span class="pre">host_name)</span></code> reads the JSON Airflow Variable for the
+given collector DAG ID and inventory host name from an Airflow task. It returns
+a <code class="docutils literal notranslate"><span class="pre">HostSnapshot</span></code> or <code class="docutils literal notranslate"><span class="pre">None</span></code> if the Variable is absent. Each collector replaces one
+Variable per host. Snapshots use the <code class="docutils literal notranslate"><span class="pre">airflow_balancer_host_</span></code> key prefix and
+contain no SSH credentials.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Snapshot field</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">schema_version</span></code></p></td>
+<td><p>Snapshot format version. Currently <code class="docutils literal notranslate"><span class="pre">1</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">host_name</span></code></p></td>
+<td><p>Configured inventory name.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">attempted_at</span></code></p></td>
+<td><p>UTC timestamp at the start of the latest attempt.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">reachable</span></code></p></td>
+<td><p>Whether the latest attempt opened an authenticated SSH connection.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">errors</span></code></p></td>
+<td><p>Collection errors and unavailable metrics from the latest attempt.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">last_success</span></code></p></td>
+<td><p>Most recent sample with at least one metric, or <code class="docutils literal notranslate"><span class="pre">None</span></code>.</p></td>
+</tr>
+</tbody>
+</table>
+<p>The Linux sample contains <code class="docutils literal notranslate"><span class="pre">observed_at</span></code> (UTC), <code class="docutils literal notranslate"><span class="pre">load_1m</span></code> (one-minute load
+average), <code class="docutils literal notranslate"><span class="pre">memory_available_kib</span></code> (available memory), and
+<code class="docutils literal notranslate"><span class="pre">root_disk_available_kib</span></code> (available space on the root filesystem).
+Unavailable metrics in a partial sample are <code class="docutils literal notranslate"><span class="pre">None</span></code>. An attempt that returns
+no metrics retains the preceding sample and its timestamp. SSH failures and
+unsupported hosts are recorded in <code class="docutils literal notranslate"><span class="pre">errors</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">HostSnapshot.freshness(max_age,</span> <span class="pre">*,</span> <span class="pre">now=None)</span></code> returns <code class="docutils literal notranslate"><span class="pre">unknown</span></code> without a
+sample, <code class="docutils literal notranslate"><span class="pre">stale</span></code> when the sample age is at least <code class="docutils literal notranslate"><span class="pre">max_age</span></code>, and <code class="docutils literal notranslate"><span class="pre">fresh</span></code> otherwise.
+It measures sample age independently of the latest <code class="docutils literal notranslate"><span class="pre">reachable</span></code> value.</p>
 </section>
 <section id="port">
 <h2>Port<a class="headerlink" href="#port" title="Link to this heading">¶</a></h2>
@@ -485,6 +538,9 @@
   </li>
   <li class="fd-toc-item" data-depth="1">
     <a href="#host">Host</a>
+  </li>
+  <li class="fd-toc-item" data-depth="1">
+    <a href="#host-observations">Host observations</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
     <a href="#port">Port</a>

@@ -136,6 +136,9 @@
     <a href="#how-to-load-a-password-from-an-airflow-variable">How to load a password from an Airflow Variable</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
+    <a href="#how-to-collect-host-usage">How to collect host usage</a>
+  </li>
+  <li class="fd-toc-item" data-depth="1">
     <a href="#how-to-reconcile-configured-pools">How to reconcile configured pools</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
@@ -269,6 +272,41 @@
 </div>
 <p>A JSON Variable with <code class="docutils literal notranslate"><span class="pre">deserialize_json:</span> <span class="pre">true</span></code> must contain a <code class="docutils literal notranslate"><span class="pre">password</span></code> key. When constructing a hook offline, an unavailable Variable produces an unresolved placeholder; use generated DAGs so the renderer replaces it with a runtime lookup.</p>
 </section>
+<section id="how-to-collect-host-usage">
+<h2>How to collect host usage<a class="headerlink" href="#how-to-collect-host-usage" title="Link to this heading">¶</a></h2>
+<p>Install the Airflow extra for your version and give the Airflow workers SSH
+access to each host. Save this Python file in your DAGs folder.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">UTC</span><span class="p">,</span> <span class="n">datetime</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow_balancer</span><span class="w"> </span><span class="kn">import</span> <span class="n">BalancerConfiguration</span><span class="p">,</span> <span class="n">Host</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow_balancer.observations</span><span class="w"> </span><span class="kn">import</span> <span class="n">create_host_observation_dag</span>
+
+<span class="n">balancer</span> <span class="o">=</span> <span class="n">BalancerConfiguration</span><span class="p">(</span>
+    <span class="n">default_username</span><span class="o">=</span><span class="s2">"airflow"</span><span class="p">,</span>
+    <span class="n">default_key_file</span><span class="o">=</span><span class="s2">"/home/airflow/.ssh/id_ed25519"</span><span class="p">,</span>
+    <span class="n">hosts</span><span class="o">=</span><span class="p">[</span><span class="n">Host</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"worker1.example.com"</span><span class="p">),</span> <span class="n">Host</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"worker2.example.com"</span><span class="p">)],</span>
+<span class="p">)</span>
+
+<span class="n">dag</span> <span class="o">=</span> <span class="n">create_host_observation_dag</span><span class="p">(</span>
+    <span class="n">balancer</span><span class="p">,</span>
+    <span class="n">dag_id</span><span class="o">=</span><span class="s2">"collect_host_usage"</span><span class="p">,</span>
+    <span class="n">start_date</span><span class="o">=</span><span class="n">datetime</span><span class="p">(</span><span class="mi">2026</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="n">tzinfo</span><span class="o">=</span><span class="n">UTC</span><span class="p">),</span>
+    <span class="n">schedule</span><span class="o">=</span><span class="s2">"*/5 * * * *"</span><span class="p">,</span>
+    <span class="n">max_active_tasks</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p>If you already <a class="reference internal" href="#how-to-load-a-balancer-through-airflow-config">load your inventory through airflow-config</a>,
+pass <code class="docutils literal notranslate"><span class="pre">config.extensions[&quot;balancer&quot;]</span></code> as the inventory in the same DAG file.
+Unpause the DAG to start collecting on schedule, or trigger it from Airflow to
+collect immediately.</p>
+<p>To use a snapshot in another Airflow task, call
+<code class="docutils literal notranslate"><span class="pre">read_host_snapshot(&quot;collect_host_usage&quot;,</span> <span class="pre">&quot;worker1.example.com&quot;)</span></code> from
+<code class="docutils literal notranslate"><span class="pre">airflow_balancer.observations</span></code>. Check <code class="docutils literal notranslate"><span class="pre">reachable</span></code> and
+<code class="docutils literal notranslate"><span class="pre">freshness(timedelta(minutes=10))</span></code> before using <code class="docutils literal notranslate"><span class="pre">last_success</span></code>. A failed
+connection records a new attempt and preserves the timestamp of the last
+measurement. See the <a class="reference internal" href="API.html#host-observations"><span class="std std-ref">snapshot reference</span></a>.</p>
+</section>
 <section id="how-to-reconcile-configured-pools">
 <h2>How to reconcile configured pools<a class="headerlink" href="#how-to-reconcile-configured-pools" title="Link to this heading">¶</a></h2>
 <p>The pool-manager models described here are provided by <code class="docutils literal notranslate"><span class="pre">airflow-pydantic</span></code> 1.7. Use a balancer extension in an <code class="docutils literal notranslate"><span class="pre">airflow-config</span></code> configuration as above. Add this to the balancer YAML:</p>
@@ -378,6 +416,9 @@
   </li>
   <li class="fd-toc-item" data-depth="1">
     <a href="#how-to-load-a-password-from-an-airflow-variable">How to load a password from an Airflow Variable</a>
+  </li>
+  <li class="fd-toc-item" data-depth="1">
+    <a href="#how-to-collect-host-usage">How to collect host usage</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
     <a href="#how-to-reconcile-configured-pools">How to reconcile configured pools</a>
