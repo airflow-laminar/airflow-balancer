@@ -100,9 +100,12 @@ except ImportError:
         appbuilder_menu_items: list = [docs_link_subitem]  # noqa: RUF012
 
 else:
+    from urllib.parse import urlsplit
+
     from airflow.api_fastapi.app import get_auth_manager
     from airflow.api_fastapi.auth.managers.models.resource_details import DagDetails
     from airflow.api_fastapi.core_api.security import get_user
+    from airflow.configuration import conf
     from airflow.models import DagModel
     from fastapi import Depends
 
@@ -122,6 +125,8 @@ else:
     class AirflowBalancerViewerPluginView:  # type: ignore[no-redef]
         pass
 
+    api_path = urlsplit(conf.get("api", "base_url", fallback="") or "").path.rstrip("/")
+
     class AirflowBalancerViewerPlugin(AirflowPlugin):  # type: ignore[no-redef]
         """Airflow 3 FastAPI viewer plugin."""
 
@@ -133,14 +138,16 @@ else:
                 "name": "Airflow Balancer Viewer",
             }
         ]
-        external_views: list = [  # noqa: RUF012
+        react_apps: list = [  # noqa: RUF012
             {
                 "name": "Airflow Balancer Viewer",
-                "href": "/airflow-balancer/",
+                "url_route": "airflow-balancer",
+                "bundle_url": f"{api_path}/airflow-balancer/static_airflow/viewer.js",
                 "destination": "nav",
                 "category": "browse",
-                "url_route": "airflow-balancer",
             },
+        ]
+        external_views: list = [  # noqa: RUF012
             {
                 "name": "Airflow Balancer Docs",
                 "href": "https://airflow-laminar.github.io/airflow-balancer/",

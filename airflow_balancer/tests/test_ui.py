@@ -27,7 +27,11 @@ class TestAirflowPlugin:
             assert isinstance(plugin.fastapi_apps, list)
             assert isinstance(plugin.external_views, list)
             assert plugin.fastapi_apps[0]["url_prefix"] == "/airflow-balancer"
-            assert plugin.external_views[0]["href"] == "/airflow-balancer/"
+            viewer = plugin.react_apps[0]
+            assert viewer["bundle_url"].startswith("/")
+            assert viewer["bundle_url"].endswith("/airflow-balancer/static_airflow/viewer.js")
+            assert viewer["category"] == "browse"
+            assert viewer["url_route"] == "airflow-balancer"
 
     # def test_plugin_view(self):
     #     with patch("airflow_balancer.ui.viewer.expose") as mock_expose, \

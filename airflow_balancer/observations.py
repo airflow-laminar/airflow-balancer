@@ -21,17 +21,40 @@ __all__ = ("HostSnapshot", "HostUsage", "create_host_observation_dag", "read_hos
 _log = getLogger(__name__)
 _probe_command = """export LC_ALL=C
 [ "$(uname -s)" = Linux ] || exit 2
-awk 'NR == 1 {print "load_1m=" $1}' /proc/loadavg 2>/dev/null
-awk '$1 == "MemAvailable:" {print "memory_available_kib=" $2}' /proc/meminfo 2>/dev/null
+awk 'NR == 1 {print "load_1m=" $1; print "load_5m=" $2; print "load_15m=" $3}' /proc/loadavg 2>/dev/null
+awk '$1 == "MemAvailable:" {print "memory_available_kib=" $2} $1 == "MemTotal:" {print "memory_total_kib=" $2}' /proc/meminfo 2>/dev/null
+getconf _NPROCESSORS_ONLN 2>/dev/null | awk '$1 > 0 {print "logical_cpus=" $1}'
+lscpu -p=socket,core 2>/dev/null | awk -F, '$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ {cores[$0]=1} END {for (c in cores) n++; if (n) print "physical_cores=" n}'
+set -- /proc/[0-9]*
+[ -d "$1" ] && echo "processes=$#"
 df -Pk / 2>/dev/null | awk 'NR == 2 {print "root_disk_available_kib=" $4}'
+df -lk -x tmpfs -x devtmpfs --output=size,used,avail,pcent,target 2>/dev/null | awk 'NR > 1 {sub(/^[[:space:]]+/, ""); print "disk=" $0}'
 """
+
+
+class FilesystemUsage(BaseModel):
+    mount: str
+    total_kib: NonNegativeInt
+    used_kib: NonNegativeInt
+    available_kib: NonNegativeInt
+    percent_used: NonNegativeInt
+
+
+LoadAverage = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 
 
 class HostUsage(BaseModel):
     observed_at: AwareDatetime
-    load_1m: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None = None
+    load_1m: LoadAverage | None = None
+    load_5m: LoadAverage | None = None
+    load_15m: LoadAverage | None = None
     memory_available_kib: NonNegativeInt | None = None
+    memory_total_kib: NonNegativeInt | None = None
+    physical_cores: NonNegativeInt | None = None
+    logical_cpus: NonNegativeInt | None = None
+    processes: NonNegativeInt | None = None
     root_disk_available_kib: NonNegativeInt | None = None
+    filesystems: list[FilesystemUsage] = Field(default_factory=list)
 
 
 class HostSnapshot(BaseModel):
@@ -73,17 +96,39 @@ def read_host_snapshot(dag_id: str, host_name: str) -> HostSnapshot | None:
 
 
 def _parse_usage(output: bytes, observed_at: datetime) -> tuple[HostUsage | None, list[str]]:
-    metrics = ("load_1m", "memory_available_kib", "root_disk_available_kib")
-    values = dict(line.split("=", 1) for line in output.decode("ascii", errors="replace").splitlines() if "=" in line)
-    data = {field: values[field] for field in metrics if field in values}
+    metrics = HostUsage.model_fields.keys() - {"observed_at", "filesystems"}
+    data = {}
+    disks = []
+    errors = []
+    for line in output.decode("utf-8", errors="replace").splitlines():
+        field, _, value = line.partition("=")
+        if field in metrics:
+            data[field] = value
+        elif field == "disk":
+            try:
+                total, used, available, percent, mount = value.split(None, 4)
+                disks.append(
+                    FilesystemUsage.model_validate(
+                        {
+                            "mount": mount,
+                            "total_kib": total,
+                            "used_kib": used,
+                            "available_kib": available,
+                            "percent_used": percent.removesuffix("%"),
+                        }
+                    )
+                )
+            except ValueError:
+                if "Invalid filesystem measurement" not in errors:
+                    errors.append("Invalid filesystem measurement")
     try:
-        usage = HostUsage.model_validate({**data, "observed_at": observed_at})
+        usage = HostUsage.model_validate({**data, "observed_at": observed_at, "filesystems": disks})
     except ValidationError as error:
         for item in error.errors():
             data.pop(str(item["loc"][0]))
-        usage = HostUsage.model_validate({**data, "observed_at": observed_at})
-    errors = [f"{field} unavailable" for field in metrics if getattr(usage, field) is None]
-    return (None if len(errors) == len(metrics) else usage), errors
+        usage = HostUsage.model_validate({**data, "observed_at": observed_at, "filesystems": disks})
+    errors.extend(f"{field} unavailable" for field in ("load_1m", "memory_available_kib", "root_disk_available_kib") if getattr(usage, field) is None)
+    return (usage if disks or data else None), errors
 
 
 def _collect_host(dag_id: str, host: Host, use_local: bool, run_id: str | None = None, ti=None) -> None:
@@ -146,6 +191,7 @@ def create_host_observation_dag(
     schedule: str | timedelta | None,
     max_active_tasks: int = 8,
     use_local: bool = True,
+    supervisor_instances: dict[str, dict[str, str]] | None = None,
 ):
     """Create a collector DAG with one task and snapshot per inventory host."""
     from airflow.providers.standard.operators.python import PythonOperator
@@ -159,13 +205,33 @@ def create_host_observation_dag(
 
     if max_active_tasks < 1:
         raise ValueError("max_active_tasks must be positive")
+    host_names = [host.name for host in balancer.hosts]
+    params: dict = {"balancer_hosts": host_names}
+    pools = {host.name: [host.pool.pool] for host in balancer.hosts if host.pool}
+    for port in balancer.ports:
+        if port.host and port.host.name in pools and port.pool not in pools[port.host.name]:
+            pools[port.host.name].append(port.pool)
+    params["balancer_pools"] = pools
+    if use_local:
+        params["balancer_ssh_hosts"] = {name: f"{name}.local" for name in host_names if "." not in name}
+    if supervisor_instances:
+        unknown = supervisor_instances.keys() - set(host_names)
+        if unknown:
+            raise ValueError(f"Unknown Supervisor inventory hosts: {sorted(unknown)}")
+        seen = set()
+        for instances in supervisor_instances.values():
+            for instance, workload in instances.items():
+                if not instance.strip() or not workload.strip() or instance in seen:
+                    raise ValueError("Each Supervisor instance needs a unique name and a workload DAG ID")
+                seen.add(instance)
+        params["balancer_supervisors"] = supervisor_instances
     with DAG(
         dag_id=dag_id,
         start_date=start_date,
         schedule=schedule,
         catchup=False,
         tags=["airflow-balancer-collector"],
-        params=ParamsDict({"balancer_hosts": [host.name for host in balancer.hosts]}),
+        params=ParamsDict(params),
         max_active_runs=1,
         max_active_tasks=max_active_tasks,
     ) as dag:

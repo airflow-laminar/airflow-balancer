@@ -83,22 +83,22 @@ def build_app(*, dependencies: list[Any] | None = None, hosts_dependency=None) -
     }
 
     @app.get("/")
-    async def home(request: Request):
+    async def home(request: Request, embedded: bool = False):
         dags_folder = get_dags_folder() or os.environ.get("AIRFLOW_HOME") or Path(__file__).parent.parent.parent / "tests"
         if not dags_folder:
-            return templates.TemplateResponse(request, "404.html", fab_common_mock)
+            return templates.TemplateResponse(request, "404.html", {**fab_common_mock, "embedded": embedded})
         yamls, yamls_airflow_config = get_yaml_files(dags_folder)
         return templates.TemplateResponse(
             request,
             "home.html",
-            {"yamls": yamls, "yamls_airflow_config": yamls_airflow_config, **fab_common_mock},
+            {"yamls": yamls, "yamls_airflow_config": yamls_airflow_config, "embedded": embedded, **fab_common_mock},
         )
 
     if hosts_dependency is not None:
 
         @app.get("/live")
-        def live(request: Request, rows=Depends(hosts_dependency)):  # noqa: B008
-            return templates.TemplateResponse(request, "live.html", {"rows": rows, **fab_common_mock})
+        def live(request: Request, embedded: bool = False, rows=Depends(hosts_dependency)):  # noqa: B008
+            return templates.TemplateResponse(request, "live.html", {"rows": rows, "embedded": embedded, **fab_common_mock})
 
     @app.get("/hosts")
     async def hosts(request: Request, yaml: str = ""):
