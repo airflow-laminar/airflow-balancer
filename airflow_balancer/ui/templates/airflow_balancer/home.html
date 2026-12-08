@@ -1,5 +1,6 @@
 {% extends "appbuilder/base.html" %}
 {% block content %}
+    {% if live_enabled %}<nav aria-label="Balancer"><strong>Configuration</strong> &nbsp; <a href="live">Hosts</a></nav>{% endif %}
     <h2>Found:</h2>
     <ul>
         {% for item in yamls %}

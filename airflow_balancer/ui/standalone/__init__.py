@@ -3,7 +3,7 @@ from logging import getLogger
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from hydra.errors import HydraException
@@ -31,7 +31,7 @@ def _url_for(name: str, filename: str, **kwargs) -> str:
     return ""
 
 
-def build_app(*, dependencies: list[Any] | None = None) -> FastAPI:
+def build_app(*, dependencies: list[Any] | None = None, hosts_dependency=None) -> FastAPI:
     # Create a FastAPI instance
     app = FastAPI(dependencies=dependencies)
 
@@ -64,6 +64,7 @@ def build_app(*, dependencies: list[Any] | None = None) -> FastAPI:
     # Facsimile of Flask Appbuilder + Airflow templates
     fab_common_mock = {
         "request": AD(url_for=_url_for),
+        "live_enabled": hosts_dependency is not None,
         "base_template": "airflow_mock.html",
         "appbuilder": AD(
             app_theme="",
@@ -92,6 +93,12 @@ def build_app(*, dependencies: list[Any] | None = None) -> FastAPI:
             "home.html",
             {"yamls": yamls, "yamls_airflow_config": yamls_airflow_config, **fab_common_mock},
         )
+
+    if hosts_dependency is not None:
+
+        @app.get("/live")
+        def live(request: Request, rows=Depends(hosts_dependency)):  # noqa: B008
+            return templates.TemplateResponse(request, "live.html", {"rows": rows, **fab_common_mock})
 
     @app.get("/hosts")
     async def hosts(request: Request, yaml: str = ""):
