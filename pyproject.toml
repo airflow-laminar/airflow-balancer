@@ -47,7 +47,7 @@ develop = [
     "mdformat-myst",
     "mdformat-tables>=1",
     "pytest",
-    "pytest-cov",
+    "pytest-cov>=7",
     "ruff",
     "twine",
     "ty",
@@ -109,6 +109,7 @@ replace = '"version": "{new_version}"'
 
 [tool.coverage.run]
 branch = true
+patch = ["subprocess"]
 omit = [
     "airflow_balancer/tests/integration/*",
 ]

@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -32,26 +33,7 @@ def test_generated_placement(tmp_path):
     from runpy import run_path
 
     pytest.importorskip("airflow")
-    folder = tmp_path / "config"
-    folder.mkdir()
-    (folder / "jobs.yaml").write_text("""# @package _global_
-_target_: airflow_config.Configuration
-dags:
-  reports:
-    schedule: null
-    tasks:
-      place:
-        _target_: airflow_balancer.placement.host_selection_task
-        collector: observer
-        hosts: {worker: worker.local}
-      report:
-        _target_: airflow_config.SSHTask
-        dependencies: [place]
-        ssh_conn_id: workers
-        remote_host: "{{ ti.xcom_pull(task_ids='place') }}"
-        command: hostname
-""")
-    config = load_config("config", "jobs", basepath=str(tmp_path / "generate.py"))
+    config = load_config("config", "jobs", basepath=str(Path(__file__).with_name("integration")))
     config.generate(tmp_path, airflow_major_version=3 if _airflow_3() else 2)
     source = (tmp_path / "reports.py").read_text()
     assert all(
@@ -62,9 +44,40 @@ dags:
     dag = run_path(str(tmp_path / "reports.py"))["dag"]
     task = dag.get_task("report")
     assert task.upstream_task_ids == {"place"}
-    with patch("airflow_balancer.placement.select_observed_host", return_value="worker.local") as select:
+    with patch("airflow_balancer.placement.select_observed_host", return_value="a.local") as select:
         selector = dag.get_task("place")
-        assert selector.python_callable(**selector.op_kwargs) == "worker.local"
-        select.assert_called_once_with("observer", {"worker": "worker.local"}, 600)
-    task.render_template_fields({"ti": type("TI", (), {"xcom_pull": lambda self, task_ids: "worker.local"})()})
-    assert task.remote_host == "worker.local"
+        assert selector.python_callable(**selector.op_kwargs) == "a.local"
+        select.assert_called_once_with("observer", {"first": "a.local", "second": "b.local"}, 600)
+    task.render_template_fields({"ti": type("TI", (), {"xcom_pull": lambda self, task_ids: "a.local"})()})
+    assert task.remote_host == "a.local"
+
+
+def test_host_failover(tmp_path):
+    import os
+    import subprocess
+    import sys
+
+    pytest.importorskip("airflow")
+    dags = tmp_path / "dags"
+    dags.mkdir()
+    # Airflow reads its database settings at import time.
+    env = {key: value for key, value in os.environ.items() if not key.startswith("AIRFLOW_")}
+    env.update(
+        AIRFLOW_HOME=str(tmp_path),
+        AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=f"sqlite:///{tmp_path}/airflow.db",
+        AIRFLOW__CORE__DAGS_FOLDER=str(dags),
+        AIRFLOW__CORE__LOAD_EXAMPLES="False",
+        AIRFLOW_CONN_WORKERS="ssh://test@unused.invalid",
+    )
+    result = subprocess.run(
+        [sys.executable, "-m", "airflow_balancer.tests.integration.host_failover"],
+        check=False,
+        env=env,
+        cwd=Path(__file__).resolve().parents[2],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        timeout=180,
+    )
+    assert result.returncode == 0, result.stdout
+    assert "No eligible host in observer: first: unreachable, second: unreachable" in result.stdout
