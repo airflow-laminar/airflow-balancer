@@ -8,7 +8,7 @@ from airflow_pydantic import Variable as VariableReference
 from airflow_pydantic.migration import _airflow_3
 
 from airflow_balancer import BalancerConfiguration, Host
-from airflow_balancer.observations import HostSnapshot, HostUsage, create_host_observation_dag, read_host_snapshot
+from airflow_balancer.observations import HostSnapshot, HostUsage, _parse_usage, create_host_observation_dag, read_host_snapshot
 
 if TYPE_CHECKING:
     from airflow.providers.standard.operators.python import PythonOperator
@@ -136,3 +136,38 @@ def test_build_collector_from_airflow_config():
     assert isinstance(balancer, BalancerConfiguration)
     dag = create_host_observation_dag(balancer, dag_id="observer", start_date=_now, schedule=None)
     assert len(dag.task_ids) == 4
+    assert set(dag.params["balancer_pools"]["host1"]) == {"host1", "named-port", "host1-8000"}
+    assert dag.params["balancer_ssh_hosts"]["host1"] == "host1.local"
+
+
+@pytest.mark.parametrize(
+    "instances",
+    [
+        {"other": {"primary": "workload"}},
+        {"a": {"primary": "workload"}, "b": {"primary": "workload"}},
+        {"a": {"primary": ""}},
+    ],
+)
+def test_invalid_supervisor_instances(instances):
+    pytest.importorskip("airflow")
+    inventory = BalancerConfiguration(hosts=[Host(name="a"), Host(name="b")])
+    with pytest.raises(ValueError, match="Supervisor"):
+        create_host_observation_dag(inventory, dag_id="observer", start_date=_now, schedule=None, supervisor_instances=instances)
+
+
+def test_extended_host_measurements():
+    output = (
+        _probe_output + b"load_5m=0.30\nload_15m=0.27\nmemory_total_kib=256\n"
+        b"physical_cores=4\nlogical_cpus=8\nprocesses=63\n"
+        b"disk=100 78 20 80% /\ndisk=200 40 160 20% /mnt/shared data\ndisk=broken\n"
+    )
+    usage, errors = _parse_usage(output, _now)
+    assert errors == ["Invalid filesystem measurement"]
+    assert usage is not None
+    assert (usage.load_1m, usage.load_5m, usage.load_15m) == (0.42, 0.30, 0.27)
+    assert (usage.memory_available_kib, usage.memory_total_kib) == (128, 256)
+    assert (usage.physical_cores, usage.logical_cpus, usage.processes) == (4, 8, 63)
+    assert [(disk.mount, disk.total_kib, disk.used_kib, disk.available_kib, disk.percent_used) for disk in usage.filesystems] == [
+        ("/", 100, 78, 20, 80),
+        ("/mnt/shared data", 200, 40, 160, 20),
+    ]

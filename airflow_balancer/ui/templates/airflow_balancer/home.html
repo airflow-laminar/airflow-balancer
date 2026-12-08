@@ -1,6 +1,7 @@
 {% extends "appbuilder/base.html" %}
 {% block content %}
-    {% if live_enabled %}<nav aria-label="Balancer"><strong>Configuration</strong> &nbsp; <a href="live">Hosts</a></nav>{% endif %}
+{% set viewer = "../plugin/airflow-balancer/airflow-balancer/" if embedded else "./" %}
+    {% if live_enabled %}<nav aria-label="Balancer"><strong>Configuration</strong> &nbsp; <a href="{{ viewer }}live"{% if embedded %} target="_top"{% endif %}>Hosts</a></nav>{% endif %}
     <h2>Found:</h2>
     <ul>
         {% for item in yamls %}
@@ -15,7 +16,7 @@
         </ul>
     {% endif %}
     <h2>Manual:</h2>
-    <form action="hosts" method="GET">
+    <form action="{{ viewer }}hosts"{% if embedded %} target="_top"{% endif %} method="GET">
         <input type="text" id="yaml" name="yaml" value="" placeholder="Enter path to yaml" required style="width: 400px;">
         <br>
         <br>

@@ -36,7 +36,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+supervisor = ["airflow-supervisor>=1.13.4,<2"]
 develop = [
+    "airflow-supervisor>=1.13.4,<2",
     "build",
     "bump-my-version",
     "check-dist",

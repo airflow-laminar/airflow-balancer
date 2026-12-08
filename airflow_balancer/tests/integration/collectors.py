@@ -9,6 +9,7 @@ observer = create_host_observation_dag(
     start_date=datetime(2024, 1, 1, tzinfo=UTC),
     schedule=None,
     use_local=False,
+    supervisor_instances={"first": {"primary": "reports", "secondary": "reports", "restricted": "private_collector"}},
 )
 private = create_host_observation_dag(
     BalancerConfiguration(hosts=[Host(name="private-worker")]),

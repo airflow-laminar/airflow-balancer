@@ -50,12 +50,17 @@ Variable passwords are looked up when creating the hook. Dictionary values use t
 
 ## Host observations
 
-`airflow_balancer.observations.create_host_observation_dag(balancer, *, dag_id, start_date, schedule, max_active_tasks=8, use_local=True)`
+`airflow_balancer.observations.create_host_observation_dag(balancer, *, dag_id, start_date, schedule, max_active_tasks=8, use_local=True, supervisor_instances=None)`
 returns an Airflow DAG with one independent task per configured host, one active DAG
 run at a time, and catchup disabled. `max_active_tasks` caps concurrent probes.
 `use_local` is passed to `Host.hook()`. Tasks resolve Variable passwords at
 execution time, use a 10-second SSH command timeout, and have a 60-second
 Airflow execution timeout.
+
+`supervisor_instances` maps an inventory host name to a dictionary of Supervisor
+instance IDs and their workload DAG IDs. An instance ID can appear once per
+collector. The Hosts view requires read access to both DAGs. The collector
+reads this mapping during DAG construction and publishes it with the inventory.
 
 `read_host_snapshot(dag_id, host_name)` reads the JSON Airflow Variable for the
 given collector DAG ID and inventory host name from an Airflow task. It returns
@@ -73,12 +78,21 @@ contain no SSH credentials.
 | `errors`            | Collection errors and unavailable metrics from the latest attempt. |
 | `last_success`      | Most recent sample with at least one metric, or `None`.            |
 
-The Linux sample contains `observed_at` (UTC), `load_1m` (one-minute load
-average), `memory_available_kib` (available memory), and
-`root_disk_available_kib` (available space on the root filesystem).
-Unavailable metrics in a partial sample are `None`. An attempt that returns
-no metrics retains the preceding sample and its timestamp. SSH failures and
-unsupported hosts are recorded in `errors`.
+Linux samples record the UTC timestamp in `observed_at` and the following metrics.
+
+| Field                                      | Measurement                                                                                                                                                         |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `load_1m`, `load_5m`, `load_15m`           | Linux load averages over 1, 5, and 15 minutes.                                                                                                                      |
+| `memory_available_kib`, `memory_total_kib` | Available and total RAM from `/proc/meminfo`, in KiB.                                                                                                               |
+| `physical_cores`, `logical_cpus`           | Distinct socket/core pairs reported by `lscpu` and online logical CPUs. A guest reports the topology it can see.                                                    |
+| `processes`                                | Number of processes visible in the probe's PID namespace.                                                                                                           |
+| `filesystems`                              | Local mounted filesystems reported by GNU `df`, excluding tmpfs and devtmpfs. Each entry has `mount`, `percent_used`, `used_kib`, `available_kib`, and `total_kib`. |
+| `root_disk_available_kib`                  | Available space on the root filesystem, in KiB.                                                                                                                     |
+
+Missing scalar measurements are `None`. Older snapshots can have an empty
+`filesystems` list and only one load average. An attempt that returns no metrics
+retains the preceding sample and its timestamp. SSH failures and unsupported
+hosts are recorded in `errors`.
 
 `HostSnapshot.freshness(max_age, *, now=None)` returns `unknown` without a
 sample, `stale` when the sample age is at least `max_age`, and `fresh` otherwise.

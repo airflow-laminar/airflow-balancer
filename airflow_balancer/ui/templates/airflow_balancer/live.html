@@ -1,22 +1,83 @@
 {% extends "appbuilder/base.html" %}
+{% macro stamp(value) -%}
+<time datetime="{{ value.isoformat() }}" title="{{ value.isoformat(timespec='seconds') }}">{{ value.strftime('%b %d %H:%M:%S %Z') }}</time>
+{%- endmacro %}
+{% macro metric(value) -%}{{ value if value is number else '—' }}{%- endmacro %}
+{% macro gib(kib) -%}{{ (kib / 1048576)|round(2) if kib is number else '—' }}{%- endmacro %}
 {% block content %}
-<nav aria-label="Balancer"><a href="./">Configuration</a> &nbsp; <strong>Hosts</strong></nav>
-<h2>Hosts</h2>
+{% set viewer = "../plugin/airflow-balancer/airflow-balancer/" if embedded else "./" %}
+<style>
+.balancer-title { display: flex; align-items: baseline; gap: 1em; margin-block: 1em .5em; }
+.balancer-title h2 { margin: 0; }
+.balancer-hosts { width: 100%; font-variant-numeric: tabular-nums; }
+.balancer-hosts th, .balancer-hosts td { text-align: start; }
+.balancer-hosts .host-details { display: none; }
+.balancer-hosts tbody:has(.host-toggle[open]) > .host-details { display: table-row; }
+.balancer-hosts summary { cursor: pointer; }
+.balancer-hosts .host-details > td { padding: .4em .7em .6em 1.5em; }
+.balancer-hosts .instances { width: 100%; margin: 0; }
+.balancer-hosts .instances th, .balancer-hosts .instances td { padding: .25em .6em; vertical-align: top; }
+.balancer-hosts .metric { white-space: nowrap; }
+.balancer-hosts .host-details section { margin-bottom: .5em; }
+.balancer-hosts .pools a { margin-inline-end: .6em; }
+.balancer-hosts .programs { display: flex; flex-wrap: wrap; gap: .25em 1em; }
+.balancer-hosts .programs span, .balancer-hosts time { white-space: nowrap; }
+.balancer-hosts .programs small { font-size: .85em; }
+.balancer-hosts .running { color: #246542; }
+.balancer-hosts .stopped { color: #8a431d; }
+</style>
+<header class="balancer-title"><h2>Hosts</h2><a href="{{ viewer }}"{% if embedded %} target="_top"{% endif %}>Configuration</a></header>
 {% if rows %}
-<div style="overflow-x:auto"><table class="table table-striped table-condensed">
-<thead><tr><th>Host</th><th>Collector</th><th>Status</th><th>Last sample</th><th>Load (1 min)</th><th>Memory available (GiB)</th><th>Root free (GiB)</th></tr></thead>
-<tbody>{% for row in rows %}
+<div style="overflow-x:auto"><table class="balancer-hosts table table-condensed">
+<thead><tr><th>Host</th><th>Collector</th><th>Status</th><th>Age</th><th title="Load averages over 1, 5 and 15 minutes">Load 1 / 5 / 15m</th><th title="Available / total memory in GiB">RAM avail / total (GiB)</th><th title="Physical cores / online logical CPUs">Cores / CPUs</th><th>Processes</th><th title="Highest percentage used across observed filesystems">Disk peak</th></tr></thead>
+{% for row in rows %}
 {% set sample = row.snapshot.last_success if row.snapshot else none %}
-<tr><td><details><summary>{{ row.name }}</summary>
-
-{% if row.snapshot %}<div>Last attempt {{ row.snapshot.attempted_at.isoformat() }}</div>
-{% for error in row.snapshot.errors %}<div>{{ error }}</div>{% endfor %}
-{% endif %}{% if row.url %}<a href="{{ row.url }}" target="_top">Collector logs</a>{% endif %}
-</details></td>
-<td>{{ row.collector }}</td><td>{{ row.state }}</td><td>{{ (row.age ~ ' min ago') if row.age is defined and row.age is not none else '—' }}</td>
-<td>{{ sample.load_1m if sample and sample.load_1m is not none else '—' }}</td>
-<td>{{ (sample.memory_available_kib / 1048576)|round(2) if sample and sample.memory_available_kib is not none else '—' }}</td>
-<td>{{ (sample.root_disk_available_kib / 1048576)|round(2) if sample and sample.root_disk_available_kib is not none else '—' }}</td></tr>
-{% endfor %}</tbody></table></div>
-{% else %}<p>No visible host collectors. Deploy a host observation DAG to publish its inventory.</p>{% endif %}
+{% set disks = sample.filesystems if sample else [] %}
+{% set expandable = disks or row.tasks or row.pools or row.supervisors or (sample and sample.root_disk_available_kib is number) or (row.snapshot and row.snapshot.errors) %}
+{% set errors = row.snapshot.errors if row.snapshot else [] %}
+<tbody>
+<tr><td>{% if expandable %}<details class="host-toggle"><summary aria-controls="host-details-{{ loop.index }}">{{ row.name }}</summary></details>{% else %}{{ row.name }}{% endif %}</td>
+<td>{% if row.url %}<a href="{{ row.url }}"{% if embedded %} target="_top"{% endif %} title="Collector logs">{{ row.collector }}</a>{% else %}{{ row.collector }}{% endif %}</td>
+<td{% if row.snapshot %} title="Last probe {{ row.snapshot.attempted_at.isoformat(timespec='seconds') }}"{% endif %}>{{ row.state }}</td>
+<td{% if sample %} title="{{ sample.observed_at.isoformat(timespec='seconds') }}"{% endif %}>{{ (row.age ~ 'm') if row.age is defined and row.age is not none else '—' }}</td>
+<td class="metric">{{ metric(sample.load_1m) }} / {{ metric(sample.load_5m) }} / {{ metric(sample.load_15m) }}</td>
+<td class="metric">{{ gib(sample.memory_available_kib) }} / {{ gib(sample.memory_total_kib) }}</td>
+<td class="metric">{{ metric(sample.physical_cores) }} / {{ metric(sample.logical_cpus) }}</td>
+<td>{{ metric(sample.processes) }}</td>
+<td>{% if disks %}{% set peak = disks|max(attribute='percent_used') %}<span title="{{ peak.mount }}">{{ peak.percent_used }}%</span>{% else %}—{% endif %}</td></tr>
+{% if expandable %}
+<tr class="host-details" id="host-details-{{ loop.index }}"><td colspan="9">
+{% for error in errors %}<div>{{ error }} · {{ stamp(row.snapshot.attempted_at) }}</div>{% endfor %}
+{% if row.pools %}<section class="pools"><strong>Pools</strong> {% for pool in row.pools %}<a href="{{ pool.url }}"{% if embedded %} target="_top"{% endif %}>{{ pool.name }}</a>{% endfor %}</section>{% endif %}
+{% if disks %}
+<section><table class="instances table table-condensed" aria-label="Filesystems on {{ row.name }}">
+<thead><tr><th>Mount</th><th>Used</th><th>Used (GiB)</th><th>Available (GiB)</th><th>Total (GiB)</th></tr></thead>
+<tbody>{% for disk in disks %}<tr><th scope="row">{{ disk.mount }}</th><td>{{ disk.percent_used }}%</td><td>{{ gib(disk.used_kib) }}</td><td>{{ gib(disk.available_kib) }}</td><td>{{ gib(disk.total_kib) }}</td></tr>{% endfor %}</tbody></table></section>
+{% elif sample and sample.root_disk_available_kib is number %}<section>Root available {{ gib(sample.root_disk_available_kib) }} GiB</section>{% endif %}
+{% if row.tasks %}
+<section><table class="instances table table-condensed" aria-label="Running tasks on {{ row.name }}">
+<thead><tr><th>Running DAG</th><th>Task</th><th>Run</th><th>Host role</th></tr></thead>
+<tbody>{% for task in row.tasks %}<tr><th scope="row">{{ task.dag }}</th><td><a href="{{ task.url }}"{% if embedded %} target="_top"{% endif %}>{{ task.task }}{% if task.index >= 0 %}[{{ task.index }}]{% endif %}</a></td><td>{{ task.run }}</td><td>{{ task.role }}</td></tr>{% endfor %}</tbody></table></section>
+{% endif %}
+{% if row.supervisors %}
+<table class="instances table table-condensed" aria-label="Supervisor instances on {{ row.name }}">
+<thead><tr><th>Supervisor</th><th>Connection</th><th>Last observed</th><th>Programs</th><th>Workload DAG</th><th>Logs</th></tr></thead>
+<tbody>{% for instance in row.supervisors %}
+{% set value = instance.value %}
+<tr><th scope="row">{{ instance.id }}</th>
+<td{% if value %} title="Last attempt {{ value.attempted_at.isoformat(timespec='seconds') }}"{% endif %}>{{ instance.status }}
+{% if value and value.error %}<div>{{ value.error }} · {{ stamp(value.attempted_at) }}</div>{% endif %}</td>
+<td>{{ stamp(value.observed_at) if value and value.observed_at else '—' }}</td>
+<td><div class="programs">
+{% for process in (value.processes if value else []) %}<span>{% if process.group != process.name %}{{ process.group }}:{% endif %}{{ process.name }}
+<small class="{{ process.state.name|lower }}">{{ process.state.name }}</small></span>{% else %}—{% endfor %}
+</div></td>
+<td>{% if instance.run_url %}<a href="{{ instance.run_url }}"{% if embedded %} target="_top"{% endif %} title="Airflow run">{{ instance.dag_id }}</a>{% else %}{{ instance.dag_id }}{% endif %}</td>
+<td>{% if instance.log_url %}<a href="{{ instance.log_url }}"{% if embedded %} target="_top"{% endif %} aria-label="Task logs for {{ instance.id }}">Task logs</a>{% else %}—{% endif %}</td></tr>
+{% endfor %}</tbody></table>
+{% endif %}
+</td></tr>
+{% endif %}
+</tbody>{% endfor %}</table></div>
+{% else %}<p>No visible host collectors.</p>{% endif %}
 {% endblock %}

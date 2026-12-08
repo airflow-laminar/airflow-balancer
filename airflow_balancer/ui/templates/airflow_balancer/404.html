@@ -1,6 +1,7 @@
 {% extends "appbuilder/base.html" %}
 {% block content %}
-    {% if live_enabled %}<nav aria-label="Balancer"><strong>Configuration</strong> &nbsp; <a href="live">Hosts</a></nav>{% endif %}
+{% set viewer = "../plugin/airflow-balancer/airflow-balancer/" if embedded else "./" %}
+    {% if live_enabled %}<nav aria-label="Balancer"><strong>Configuration</strong> &nbsp; <a href="{{ viewer }}live"{% if embedded %} target="_top"{% endif %}>Hosts</a></nav>{% endif %}
     <div class="alert alert-danger" role="alert">
         <strong>Could not locate dags folder!</strong>
         <p>Please check the webserver logs for more information.</p>
