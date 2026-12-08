@@ -134,3 +134,15 @@ class TestStandaloneUI:
 
     def test_main(self):
         import airflow_balancer.ui.standalone.__main__  # noqa: F401
+
+
+def test_live_hosts_page_renders_inventory_without_loading_yaml():
+    rows = [{"name": "<worker>", "collector": "collect", "state": "Never observed"}]
+    client = TestClient(build_app(hosts_dependency=lambda: rows))
+    with patch("airflow_balancer.ui.standalone.get_yaml_files", side_effect=AssertionError):
+        response = client.get("/live")
+    assert response.status_code == 200
+    assert "Never observed" in response.text
+    assert "&lt;worker&gt;" in response.text
+    assert '<a href="./">Configuration</a>' in response.text
+    assert TestClient(build_app()).get("/live").status_code == 404

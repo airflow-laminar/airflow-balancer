@@ -36,6 +36,8 @@ class HostUsage(BaseModel):
 
 class HostSnapshot(BaseModel):
     schema_version: Literal[1] = 1
+    run_id: str | None = None
+    task_id: str | None = None
     host_name: str
     attempted_at: AwareDatetime
     reachable: bool
@@ -84,7 +86,7 @@ def _parse_usage(output: bytes, observed_at: datetime) -> tuple[HostUsage | None
     return (None if len(errors) == len(metrics) else usage), errors
 
 
-def _collect_host(dag_id: str, host: Host, use_local: bool) -> None:
+def _collect_host(dag_id: str, host: Host, use_local: bool, run_id: str | None = None, ti=None) -> None:
     from airflow.exceptions import AirflowTaskTimeout
 
     if _airflow_3():
@@ -122,7 +124,15 @@ def _collect_host(dag_id: str, host: Host, use_local: bool) -> None:
         previous = read_host_snapshot(dag_id, host.name)
         usage = previous.last_success if previous is not None else None
 
-    snapshot = HostSnapshot(host_name=host.name, attempted_at=attempted_at, reachable=reachable, errors=errors, last_success=usage)
+    snapshot = HostSnapshot(
+        run_id=run_id,
+        task_id=getattr(ti, "task_id", None),
+        host_name=host.name,
+        attempted_at=attempted_at,
+        reachable=reachable,
+        errors=errors,
+        last_success=usage,
+    )
     Variable.set(_variable_key(dag_id, host.name), snapshot.model_dump(mode="json"), serialize_json=True)
     for error in errors:
         _log.warning("Host %s: %s", host.name, error)
@@ -142,8 +152,10 @@ def create_host_observation_dag(
 
     if _airflow_3():
         from airflow.sdk import DAG
+        from airflow.sdk.definitions.param import ParamsDict
     else:
         from airflow.models.dag import DAG
+        from airflow.models.param import ParamsDict
 
     if max_active_tasks < 1:
         raise ValueError("max_active_tasks must be positive")
@@ -152,6 +164,8 @@ def create_host_observation_dag(
         start_date=start_date,
         schedule=schedule,
         catchup=False,
+        tags=["airflow-balancer-collector"],
+        params=ParamsDict({"balancer_hosts": [host.name for host in balancer.hosts]}),
         max_active_runs=1,
         max_active_tasks=max_active_tasks,
     ) as dag:

@@ -63,14 +63,15 @@ a `HostSnapshot` or `None` if the Variable is absent. Each collector replaces on
 Variable per host. Snapshots use the `airflow_balancer_host_` key prefix and
 contain no SSH credentials.
 
-| Snapshot field   | Meaning                                                            |
-| ---------------- | ------------------------------------------------------------------ |
-| `schema_version` | Snapshot format version. Currently `1`.                            |
-| `host_name`      | Configured inventory name.                                         |
-| `attempted_at`   | UTC timestamp at the start of the latest attempt.                  |
-| `reachable`      | Whether the latest attempt opened an authenticated SSH connection. |
-| `errors`         | Collection errors and unavailable metrics from the latest attempt. |
-| `last_success`   | Most recent sample with at least one metric, or `None`.            |
+| Snapshot field      | Meaning                                                            |
+| ------------------- | ------------------------------------------------------------------ |
+| `schema_version`    | Snapshot format version. Currently `1`.                            |
+| `run_id`, `task_id` | Collector run and task identifiers when available.                 |
+| `host_name`         | Configured inventory name.                                         |
+| `attempted_at`      | UTC timestamp at the start of the latest attempt.                  |
+| `reachable`         | Whether the latest attempt opened an authenticated SSH connection. |
+| `errors`            | Collection errors and unavailable metrics from the latest attempt. |
+| `last_success`      | Most recent sample with at least one metric, or `None`.            |
 
 The Linux sample contains `observed_at` (UTC), `load_1m` (one-minute load
 average), `memory_available_kib` (available memory), and

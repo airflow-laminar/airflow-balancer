@@ -251,3 +251,69 @@ with variables("example-password"):
 ```
 
 For code that calls Airflow pool helpers, `airflow_balancer.testing.pools()` mocks pool lookup, creation, and mutation. These helpers are for tests; runtime pool reconciliation belongs in the generated manager task.
+
+## How to inspect host observations
+
+Deploy the collector DAG and open **Browse → Airflow Balancer Viewer → Hosts**.
+The page lists inventory from visible collector DAGs, including hosts that have
+never reported. Expand a host to see the collector, latest attempt, errors, and
+task logs. The table shows the age of the last sample and marks samples at least
+ten minutes old as stale. Reparse existing collector DAGs after upgrading so
+Airflow publishes their inventory. The Hosts page reads stored observations
+without opening SSH connections or loading YAML.
+
+## How to select an SSH host for a DAG run
+
+Add a selector before the SSH tasks that should share a destination. Give it an
+ordered mapping from collector inventory names to SSH destinations. Point the
+workload tasks at its XCom result and use an Airflow SSH Connection with
+credentials valid on each candidate.
+
+```yaml
+# @package _global_
+_target_: airflow_config.Configuration
+dags:
+  reports:
+    schedule: null
+    tasks:
+      place:
+        _target_: airflow_balancer.placement.host_selection_task
+        collector: collect_host_usage
+        hosts: {worker1: worker1.local, worker2: worker2.local}
+        max_age_seconds: 600
+        queue: management
+      report:
+        _target_: airflow_config.SSHTask
+        dependencies: [place]
+        remote_host: "{{ ti.xcom_pull(task_ids='place') }}"
+        ssh_conn_id: report_workers
+        command: /opt/reports/run
+```
+
+Generate the DAG with `config.generate(..., airflow_major_version=2)` or `3`.
+Configure the selector queue on a worker with Balancer installed. The generated
+workload tasks use Airflow and the SSH provider. A failed workload retry uses
+the same selection. Clearing and rerunning the selector makes a new choice.
+
+In a native Python DAG, use the same selection function with a PythonOperator.
+
+```python
+from airflow.providers.standard.operators.python import PythonOperator
+from airflow.providers.ssh.operators.ssh import SSHOperator
+
+def choose_worker():
+    from airflow_balancer.placement import select_observed_host
+
+    return select_observed_host("collect_host_usage", {"worker1": "worker1.local", "worker2": "worker2.local"})
+
+# Inside the DAG context
+place = PythonOperator(task_id="place", python_callable=choose_worker, queue="management")
+report = SSHOperator(task_id="report", ssh_conn_id="report_workers",
+                     remote_host="{{ ti.xcom_pull(task_ids='place') }}", command="/opt/reports/run")
+place >> report
+```
+
+The first reachable candidate with a measurement from its latest probe inside
+the age limit wins. When none qualify, the selector fails with a reason for each
+host. Selection applies to the SSH destination. Airflow schedules the workload
+using its configured pool and queue.
