@@ -1,0 +1,16 @@
+# @package _global_
+_target_: airflow_config.Configuration
+dags:
+  reports:
+    schedule: null
+    tasks:
+      place:
+        _target_: airflow_balancer.placement.host_selection_task
+        collector: observer
+        hosts: {first: a.local, second: b.local}
+      report:
+        _target_: airflow_config.SSHTask
+        dependencies: [place]
+        ssh_conn_id: workers
+        remote_host: "{{ ti.xcom_pull(task_ids='place') }}"
+        command: hostname
