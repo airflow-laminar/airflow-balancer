@@ -150,6 +150,12 @@
   <li class="fd-toc-item" data-depth="1">
     <a href="#how-to-test-selection-without-contacting-airflow">How to test selection without contacting Airflow</a>
   </li>
+  <li class="fd-toc-item" data-depth="1">
+    <a href="#how-to-inspect-host-observations">How to inspect host observations</a>
+  </li>
+  <li class="fd-toc-item" data-depth="1">
+    <a href="#how-to-select-an-ssh-host-for-a-dag-run">How to select an SSH host for a DAG run</a>
+  </li>
 </ul>
 </div>
   </div>
@@ -370,6 +376,67 @@ measurement. See the <a class="reference internal" href="API.html#host-observati
 </div>
 <p>For code that calls Airflow pool helpers, <code class="docutils literal notranslate"><span class="pre">airflow_balancer.testing.pools()</span></code> mocks pool lookup, creation, and mutation. These helpers are for tests; runtime pool reconciliation belongs in the generated manager task.</p>
 </section>
+<section id="how-to-inspect-host-observations">
+<h2>How to inspect host observations<a class="headerlink" href="#how-to-inspect-host-observations" title="Link to this heading">¶</a></h2>
+<p>Deploy the collector DAG and open <strong>Browse → Airflow Balancer Viewer → Hosts</strong>.
+The page lists inventory from visible collector DAGs, including hosts that have
+never reported. Expand a host to see the collector, latest attempt, errors, and
+task logs. The table shows the age of the last sample and marks samples at least
+ten minutes old as stale. Reparse existing collector DAGs after upgrading so
+Airflow publishes their inventory. The Hosts page reads stored observations
+without opening SSH connections or loading YAML.</p>
+</section>
+<section id="how-to-select-an-ssh-host-for-a-dag-run">
+<h2>How to select an SSH host for a DAG run<a class="headerlink" href="#how-to-select-an-ssh-host-for-a-dag-run" title="Link to this heading">¶</a></h2>
+<p>Add a selector before the SSH tasks that should share a destination. Give it an
+ordered mapping from collector inventory names to SSH destinations. Point the
+workload tasks at its XCom result and use an Airflow SSH Connection with
+credentials valid on each candidate.</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># @package _global_</span>
+<span class="nt">_target_</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">airflow_config.Configuration</span>
+<span class="nt">dags</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">reports</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">schedule</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">null</span>
+<span class="w">    </span><span class="nt">tasks</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">place</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">_target_</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">airflow_balancer.placement.host_selection_task</span>
+<span class="w">        </span><span class="nt">collector</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">collect_host_usage</span>
+<span class="w">        </span><span class="nt">hosts</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">worker1</span><span class="p">:</span><span class="w"> </span><span class="nv">worker1.local</span><span class="p p-Indicator">,</span><span class="nt"> worker2</span><span class="p">:</span><span class="w"> </span><span class="nv">worker2.local</span><span class="p p-Indicator">}</span>
+<span class="w">        </span><span class="nt">max_age_seconds</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">600</span>
+<span class="w">        </span><span class="nt">queue</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">management</span>
+<span class="w">      </span><span class="nt">report</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">_target_</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">airflow_config.SSHTask</span>
+<span class="w">        </span><span class="nt">dependencies</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">place</span><span class="p p-Indicator">]</span>
+<span class="w">        </span><span class="nt">remote_host</span><span class="p">:</span><span class="w"> </span><span class="s">"{{</span><span class="nv"> </span><span class="s">ti.xcom_pull(task_ids='place')</span><span class="nv"> </span><span class="s">}}"</span>
+<span class="w">        </span><span class="nt">ssh_conn_id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">report_workers</span>
+<span class="w">        </span><span class="nt">command</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/opt/reports/run</span>
+</pre></div>
+</div>
+<p>Generate the DAG with <code class="docutils literal notranslate"><span class="pre">config.generate(...,</span> <span class="pre">airflow_major_version=2)</span></code> or <code class="docutils literal notranslate"><span class="pre">3</span></code>.
+Configure the selector queue on a worker with Balancer installed. The generated
+workload tasks use Airflow and the SSH provider. A failed workload retry uses
+the same selection. Clearing and rerunning the selector makes a new choice.</p>
+<p>In a native Python DAG, use the same selection function with a PythonOperator.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.standard.operators.python</span><span class="w"> </span><span class="kn">import</span> <span class="n">PythonOperator</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.ssh.operators.ssh</span><span class="w"> </span><span class="kn">import</span> <span class="n">SSHOperator</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">choose_worker</span><span class="p">():</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">airflow_balancer.placement</span><span class="w"> </span><span class="kn">import</span> <span class="n">select_observed_host</span>
+
+    <span class="k">return</span> <span class="n">select_observed_host</span><span class="p">(</span><span class="s2">"collect_host_usage"</span><span class="p">,</span> <span class="p">{</span><span class="s2">"worker1"</span><span class="p">:</span> <span class="s2">"worker1.local"</span><span class="p">,</span> <span class="s2">"worker2"</span><span class="p">:</span> <span class="s2">"worker2.local"</span><span class="p">})</span>
+
+<span class="c1"># Inside the DAG context</span>
+<span class="n">place</span> <span class="o">=</span> <span class="n">PythonOperator</span><span class="p">(</span><span class="n">task_id</span><span class="o">=</span><span class="s2">"place"</span><span class="p">,</span> <span class="n">python_callable</span><span class="o">=</span><span class="n">choose_worker</span><span class="p">,</span> <span class="n">queue</span><span class="o">=</span><span class="s2">"management"</span><span class="p">)</span>
+<span class="n">report</span> <span class="o">=</span> <span class="n">SSHOperator</span><span class="p">(</span><span class="n">task_id</span><span class="o">=</span><span class="s2">"report"</span><span class="p">,</span> <span class="n">ssh_conn_id</span><span class="o">=</span><span class="s2">"report_workers"</span><span class="p">,</span>
+                     <span class="n">remote_host</span><span class="o">=</span><span class="s2">"{{ ti.xcom_pull(task_ids='place') }}"</span><span class="p">,</span> <span class="n">command</span><span class="o">=</span><span class="s2">"/opt/reports/run"</span><span class="p">)</span>
+<span class="n">place</span> <span class="o">&gt;&gt;</span> <span class="n">report</span>
+</pre></div>
+</div>
+<p>The first reachable candidate with a measurement from its latest probe inside
+the age limit wins. When none qualify, the selector fails with a reason for each
+host. Selection applies to the SSH destination. Airflow schedules the workload
+using its configured pool and queue.</p>
+</section>
 </section>
 
 
@@ -431,6 +498,12 @@ measurement. See the <a class="reference internal" href="API.html#host-observati
   </li>
   <li class="fd-toc-item" data-depth="1">
     <a href="#how-to-test-selection-without-contacting-airflow">How to test selection without contacting Airflow</a>
+  </li>
+  <li class="fd-toc-item" data-depth="1">
+    <a href="#how-to-inspect-host-observations">How to inspect host observations</a>
+  </li>
+  <li class="fd-toc-item" data-depth="1">
+    <a href="#how-to-select-an-ssh-host-for-a-dag-run">How to select an SSH host for a DAG run</a>
   </li>
 </ul>
 
