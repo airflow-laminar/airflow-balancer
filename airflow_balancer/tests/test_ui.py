@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -9,6 +10,7 @@ from fastapi.testclient import TestClient
 from airflow_balancer import BalancerConfiguration
 from airflow_balancer.testing import pools
 from airflow_balancer.ui.functions import get_dags_folder, get_hosts_from_yaml, get_yaml_files
+from airflow_balancer.ui.live import _task_url
 from airflow_balancer.ui.standalone import build_app, main
 
 
@@ -152,3 +154,15 @@ def test_live_hosts_page_renders_inventory_without_loading_yaml():
     assert "&lt;worker&gt;" in response.text
     assert '<a href="./">Configuration</a>' in response.text
     assert TestClient(build_app()).get("/live").status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("airflow3", "expected"),
+    [
+        (False, "../dags/reports/grid?dag_run_id=manual%2B1&task_id=collect&tab=logs&map_index=0"),
+        (True, "../dags/reports/runs/manual%2B1/tasks/collect/mapped/0"),
+    ],
+)
+def test_mapped_task_link(airflow3, expected):
+    task = SimpleNamespace(run_id="manual+1", task_id="collect", map_index=0)
+    assert _task_url("reports", task, airflow3) == expected

@@ -87,7 +87,8 @@ jobs:
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
-        if: matrix.airflow == '2'
+          name: airflow-${{ matrix.airflow }}
+        if: matrix.airflow != ''
 
       - name: Build distributions
         run: make dist
