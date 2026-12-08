@@ -154,6 +154,9 @@
     <a href="#how-to-inspect-host-observations">How to inspect host observations</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
+    <a href="#how-to-show-supervisor-programs-on-a-host">How to show Supervisor programs on a host</a>
+  </li>
+  <li class="fd-toc-item" data-depth="1">
     <a href="#how-to-select-an-ssh-host-for-a-dag-run">How to select an SSH host for a DAG run</a>
   </li>
 </ul>
@@ -379,12 +382,49 @@ measurement. See the <a class="reference internal" href="API.html#host-observati
 <section id="how-to-inspect-host-observations">
 <h2>How to inspect host observations<a class="headerlink" href="#how-to-inspect-host-observations" title="Link to this heading">¶</a></h2>
 <p>Deploy the collector DAG and open <strong>Browse → Airflow Balancer Viewer → Hosts</strong>.
-The page lists inventory from visible collector DAGs, including hosts that have
-never reported. Expand a host to see the collector, latest attempt, errors, and
-task logs. The table shows the age of the last sample and marks samples at least
-ten minutes old as stale. Reparse existing collector DAGs after upgrading so
-Airflow publishes their inventory. The Hosts page reads stored observations
-without opening SSH connections or loading YAML.</p>
+Each host row shows load averages, available and total memory, core and CPU
+counts, process count, and the highest disk usage percentage. Expand the host
+to see usage by mount point and open its host or port pools. The sample age
+refers to the last successful measurement. Samples at least ten minutes old
+are marked stale. Select the collector name to open its task logs.</p>
+<p>The expanded row also lists running tasks from DAGs you can read. <strong>Worker</strong>
+means the task instance’s worker hostname matches the inventory.
+<strong>SSH</strong> means an <code class="docutils literal notranslate"><span class="pre">SSHOperator</span></code> or <code class="docutils literal notranslate"><span class="pre">SSHRemoteJobOperator</span></code> recorded that host in
+its rendered <code class="docutils literal notranslate"><span class="pre">remote_host</span></code>. If a task takes its destination only from an SSH
+Connection, Airflow may have no recorded remote hostname to match. Pool
+membership alone does not establish where a task runs. Select a task to open
+the corresponding run and mapped task instance.</p>
+<p>Reparse the collector DAG after upgrading to publish its pool names. New
+metrics appear after the next probe. Opening Hosts reads stored samples and
+current Airflow task state without connecting to the hosts or loading YAML.</p>
+</section>
+<section id="how-to-show-supervisor-programs-on-a-host">
+<h2>How to show Supervisor programs on a host<a class="headerlink" href="#how-to-show-supervisor-programs-on-a-host" title="Link to this heading">¶</a></h2>
+<p>Install <code class="docutils literal notranslate"><span class="pre">airflow-balancer[supervisor]</span></code> on the Airflow webserver or API server.
+Run your Supervisor status collector, then add its instance IDs to the host
+collector. Each entry pairs an instance ID from <code class="docutils literal notranslate"><span class="pre">SupervisorViewerConfiguration</span></code>
+with the Airflow DAG that owns that workload.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">dag</span> <span class="o">=</span> <span class="n">create_host_observation_dag</span><span class="p">(</span>
+    <span class="n">inventory</span><span class="p">,</span>
+    <span class="n">dag_id</span><span class="o">=</span><span class="s2">"collect_host_usage"</span><span class="p">,</span>
+    <span class="n">start_date</span><span class="o">=</span><span class="n">datetime</span><span class="p">(</span><span class="mi">2026</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="n">tzinfo</span><span class="o">=</span><span class="n">UTC</span><span class="p">),</span>
+    <span class="n">schedule</span><span class="o">=</span><span class="s2">"*/5 * * * *"</span><span class="p">,</span>
+    <span class="n">supervisor_instances</span><span class="o">=</span><span class="p">{</span>
+        <span class="s2">"worker1.example.com"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"reports/main"</span><span class="p">:</span> <span class="s2">"reports_service"</span><span class="p">,</span> <span class="s2">"queue/main"</span><span class="p">:</span> <span class="s2">"queue_service"</span><span class="p">},</span>
+    <span class="p">},</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p>Use the same argument when passing an inventory from <code class="docutils literal notranslate"><span class="pre">config.extensions[&quot;balancer&quot;]</span></code>.
+After Airflow parses the DAG, open <strong>Browse → Airflow Balancer Viewer → Hosts</strong>
+and expand <strong>worker1.example.com</strong>.
+The page lists instances whose workload DAG
+you can read. Each instance shows its latest attempt, last observed programs,
+and any configured Airflow run or task log links for that DAG. An unreachable
+instance can retain program states from its last successful poll.</p>
+<p>The viewer uses the Supervisor collector’s snapshot Variable in the host
+collector’s Airflow team. If you changed the key, set
+<code class="docutils literal notranslate"><span class="pre">AIRFLOW_SUPERVISOR_SNAPSHOT_KEY</span></code> on the UI server to match.</p>
 </section>
 <section id="how-to-select-an-ssh-host-for-a-dag-run">
 <h2>How to select an SSH host for a DAG run<a class="headerlink" href="#how-to-select-an-ssh-host-for-a-dag-run" title="Link to this heading">¶</a></h2>
@@ -501,6 +541,9 @@ using its configured pool and queue.</p>
   </li>
   <li class="fd-toc-item" data-depth="1">
     <a href="#how-to-inspect-host-observations">How to inspect host observations</a>
+  </li>
+  <li class="fd-toc-item" data-depth="1">
+    <a href="#how-to-show-supervisor-programs-on-a-host">How to show Supervisor programs on a host</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
     <a href="#how-to-select-an-ssh-host-for-a-dag-run">How to select an SSH host for a DAG run</a>

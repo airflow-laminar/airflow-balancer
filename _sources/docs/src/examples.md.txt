@@ -255,12 +255,54 @@ For code that calls Airflow pool helpers, `airflow_balancer.testing.pools()` moc
 ## How to inspect host observations
 
 Deploy the collector DAG and open **Browse → Airflow Balancer Viewer → Hosts**.
-The page lists inventory from visible collector DAGs, including hosts that have
-never reported. Expand a host to see the collector, latest attempt, errors, and
-task logs. The table shows the age of the last sample and marks samples at least
-ten minutes old as stale. Reparse existing collector DAGs after upgrading so
-Airflow publishes their inventory. The Hosts page reads stored observations
-without opening SSH connections or loading YAML.
+Each host row shows load averages, available and total memory, core and CPU
+counts, process count, and the highest disk usage percentage. Expand the host
+to see usage by mount point and open its host or port pools. The sample age
+refers to the last successful measurement. Samples at least ten minutes old
+are marked stale. Select the collector name to open its task logs.
+
+The expanded row also lists running tasks from DAGs you can read. **Worker**
+means the task instance's worker hostname matches the inventory.
+**SSH** means an `SSHOperator` or `SSHRemoteJobOperator` recorded that host in
+its rendered `remote_host`. If a task takes its destination only from an SSH
+Connection, Airflow may have no recorded remote hostname to match. Pool
+membership alone does not establish where a task runs. Select a task to open
+the corresponding run and mapped task instance.
+
+Reparse the collector DAG after upgrading to publish its pool names. New
+metrics appear after the next probe. Opening Hosts reads stored samples and
+current Airflow task state without connecting to the hosts or loading YAML.
+
+## How to show Supervisor programs on a host
+
+Install `airflow-balancer[supervisor]` on the Airflow webserver or API server.
+Run your Supervisor status collector, then add its instance IDs to the host
+collector. Each entry pairs an instance ID from `SupervisorViewerConfiguration`
+with the Airflow DAG that owns that workload.
+
+```python
+dag = create_host_observation_dag(
+    inventory,
+    dag_id="collect_host_usage",
+    start_date=datetime(2026, 1, 1, tzinfo=UTC),
+    schedule="*/5 * * * *",
+    supervisor_instances={
+        "worker1.example.com": {"reports/main": "reports_service", "queue/main": "queue_service"},
+    },
+)
+```
+
+Use the same argument when passing an inventory from `config.extensions["balancer"]`.
+After Airflow parses the DAG, open **Browse → Airflow Balancer Viewer → Hosts**
+and expand **worker1.example.com**.
+The page lists instances whose workload DAG
+you can read. Each instance shows its latest attempt, last observed programs,
+and any configured Airflow run or task log links for that DAG. An unreachable
+instance can retain program states from its last successful poll.
+
+The viewer uses the Supervisor collector's snapshot Variable in the host
+collector's Airflow team. If you changed the key, set
+`AIRFLOW_SUPERVISOR_SNAPSHOT_KEY` on the UI server to match.
 
 ## How to select an SSH host for a DAG run
 

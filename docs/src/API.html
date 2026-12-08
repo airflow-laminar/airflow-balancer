@@ -277,12 +277,16 @@
 </section>
 <section id="host-observations">
 <h2>Host observations<a class="headerlink" href="#host-observations" title="Link to this heading">¶</a></h2>
-<p><code class="docutils literal notranslate"><span class="pre">airflow_balancer.observations.create_host_observation_dag(balancer,</span> <span class="pre">*,</span> <span class="pre">dag_id,</span> <span class="pre">start_date,</span> <span class="pre">schedule,</span> <span class="pre">max_active_tasks=8,</span> <span class="pre">use_local=True)</span></code>
+<p><code class="docutils literal notranslate"><span class="pre">airflow_balancer.observations.create_host_observation_dag(balancer,</span> <span class="pre">*,</span> <span class="pre">dag_id,</span> <span class="pre">start_date,</span> <span class="pre">schedule,</span> <span class="pre">max_active_tasks=8,</span> <span class="pre">use_local=True,</span> <span class="pre">supervisor_instances=None)</span></code>
 returns an Airflow DAG with one independent task per configured host, one active DAG
 run at a time, and catchup disabled. <code class="docutils literal notranslate"><span class="pre">max_active_tasks</span></code> caps concurrent probes.
 <code class="docutils literal notranslate"><span class="pre">use_local</span></code> is passed to <code class="docutils literal notranslate"><span class="pre">Host.hook()</span></code>. Tasks resolve Variable passwords at
 execution time, use a 10-second SSH command timeout, and have a 60-second
 Airflow execution timeout.</p>
+<p><code class="docutils literal notranslate"><span class="pre">supervisor_instances</span></code> maps an inventory host name to a dictionary of Supervisor
+instance IDs and their workload DAG IDs. An instance ID can appear once per
+collector. The Hosts view requires read access to both DAGs. The collector
+reads this mapping during DAG construction and publishes it with the inventory.</p>
 <p><code class="docutils literal notranslate"><span class="pre">read_host_snapshot(dag_id,</span> <span class="pre">host_name)</span></code> reads the JSON Airflow Variable for the
 given collector DAG ID and inventory host name from an Airflow task. It returns
 a <code class="docutils literal notranslate"><span class="pre">HostSnapshot</span></code> or <code class="docutils literal notranslate"><span class="pre">None</span></code> if the Variable is absent. Each collector replaces one
@@ -318,12 +322,38 @@ contain no SSH credentials.</p>
 </tr>
 </tbody>
 </table>
-<p>The Linux sample contains <code class="docutils literal notranslate"><span class="pre">observed_at</span></code> (UTC), <code class="docutils literal notranslate"><span class="pre">load_1m</span></code> (one-minute load
-average), <code class="docutils literal notranslate"><span class="pre">memory_available_kib</span></code> (available memory), and
-<code class="docutils literal notranslate"><span class="pre">root_disk_available_kib</span></code> (available space on the root filesystem).
-Unavailable metrics in a partial sample are <code class="docutils literal notranslate"><span class="pre">None</span></code>. An attempt that returns
-no metrics retains the preceding sample and its timestamp. SSH failures and
-unsupported hosts are recorded in <code class="docutils literal notranslate"><span class="pre">errors</span></code>.</p>
+<p>Linux samples record the UTC timestamp in <code class="docutils literal notranslate"><span class="pre">observed_at</span></code> and the following metrics.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Measurement</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">load_1m</span></code>, <code class="docutils literal notranslate"><span class="pre">load_5m</span></code>, <code class="docutils literal notranslate"><span class="pre">load_15m</span></code></p></td>
+<td><p>Linux load averages over 1, 5, and 15 minutes.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">memory_available_kib</span></code>, <code class="docutils literal notranslate"><span class="pre">memory_total_kib</span></code></p></td>
+<td><p>Available and total RAM from <code class="docutils literal notranslate"><span class="pre">/proc/meminfo</span></code>, in KiB.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">physical_cores</span></code>, <code class="docutils literal notranslate"><span class="pre">logical_cpus</span></code></p></td>
+<td><p>Distinct socket/core pairs reported by <code class="docutils literal notranslate"><span class="pre">lscpu</span></code> and online logical CPUs. A guest reports the topology it can see.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">processes</span></code></p></td>
+<td><p>Number of processes visible in the probe’s PID namespace.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">filesystems</span></code></p></td>
+<td><p>Local mounted filesystems reported by GNU <code class="docutils literal notranslate"><span class="pre">df</span></code>, excluding tmpfs and devtmpfs. Each entry has <code class="docutils literal notranslate"><span class="pre">mount</span></code>, <code class="docutils literal notranslate"><span class="pre">percent_used</span></code>, <code class="docutils literal notranslate"><span class="pre">used_kib</span></code>, <code class="docutils literal notranslate"><span class="pre">available_kib</span></code>, and <code class="docutils literal notranslate"><span class="pre">total_kib</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">root_disk_available_kib</span></code></p></td>
+<td><p>Available space on the root filesystem, in KiB.</p></td>
+</tr>
+</tbody>
+</table>
+<p>Missing scalar measurements are <code class="docutils literal notranslate"><span class="pre">None</span></code>. Older snapshots can have an empty
+<code class="docutils literal notranslate"><span class="pre">filesystems</span></code> list and only one load average. An attempt that returns no metrics
+retains the preceding sample and its timestamp. SSH failures and unsupported
+hosts are recorded in <code class="docutils literal notranslate"><span class="pre">errors</span></code>.</p>
 <p><code class="docutils literal notranslate"><span class="pre">HostSnapshot.freshness(max_age,</span> <span class="pre">*,</span> <span class="pre">now=None)</span></code> returns <code class="docutils literal notranslate"><span class="pre">unknown</span></code> without a
 sample, <code class="docutils literal notranslate"><span class="pre">stale</span></code> when the sample age is at least <code class="docutils literal notranslate"><span class="pre">max_age</span></code>, and <code class="docutils literal notranslate"><span class="pre">fresh</span></code> otherwise.
 It measures sample age independently of the latest <code class="docutils literal notranslate"><span class="pre">reachable</span></code> value.</p>
