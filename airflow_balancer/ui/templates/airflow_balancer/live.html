@@ -23,8 +23,8 @@
 .balancer-hosts .programs { display: flex; flex-wrap: wrap; gap: .25em 1em; }
 .balancer-hosts .programs span, .balancer-hosts time { white-space: nowrap; }
 .balancer-hosts .programs small { font-size: .85em; }
-.balancer-hosts .running { color: #246542; }
-.balancer-hosts .stopped { color: #8a431d; }
+.balancer-hosts .running { color: light-dark(#246542, #8bd8a8); }
+.balancer-hosts .stopped { color: light-dark(#8a431d, #ffba80); }
 </style>
 <header class="balancer-title"><h2>Hosts</h2><a href="{{ viewer }}"{% if embedded %} target="_top"{% endif %}>Configuration</a></header>
 {% if rows %}

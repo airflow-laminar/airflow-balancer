@@ -1,6 +1,8 @@
-import SlTab from "@shoelace-style/shoelace/dist/components/tab/tab.js";
-import SlTabGroup from "@shoelace-style/shoelace/dist/components/tab-group/tab-group.js";
+import "@shoelace-style/shoelace/dist/components/tab/tab.js";
+import "@shoelace-style/shoelace/dist/components/tab-group/tab-group.js";
 import "@shoelace-style/shoelace/dist/components/tab-panel/tab-panel.js";
+import type SlTab from "@shoelace-style/shoelace/dist/components/tab/tab.js";
+import type SlTabGroup from "@shoelace-style/shoelace/dist/components/tab-group/tab-group.js";
 
 declare global {
   interface Window {
@@ -38,6 +40,16 @@ type Config = {
   default_key_file?: string;
   default_size?: number;
 };
+
+// Shoelace applies its dark theme under this class; follow the browser's color scheme.
+const darkScheme = window.matchMedia("(prefers-color-scheme: dark)");
+const applyColorScheme = () =>
+  document.documentElement.classList.toggle(
+    "sl-theme-dark",
+    darkScheme.matches,
+  );
+applyColorScheme();
+darkScheme.addEventListener("change", applyColorScheme);
 
 const makeErrorNode = () => {
   return `<div class="alert alert-danger" role="alert">
