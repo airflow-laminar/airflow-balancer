@@ -30,7 +30,7 @@ classifiers = [
 ]
 
 dependencies = [
-    "airflow-pydantic>=1.6,<1.8",
+    "airflow-pydantic>=1.6,<1.9",
     "airflow-config>=1.12,<1.14",
     "pydantic>=2",
 ]
