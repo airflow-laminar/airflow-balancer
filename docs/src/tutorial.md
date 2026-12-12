@@ -9,7 +9,7 @@ In an empty directory:
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install airflow-balancer 'airflow-pydantic>=1.7,<1.8'
+pip install airflow-balancer 'airflow-pydantic>=1.7,<1.9'
 ```
 
 ## Describe a worker
